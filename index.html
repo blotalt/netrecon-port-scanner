@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetRecon — TCP Port &amp; Banner Scanner Lab</title>
+  <link rel="stylesheet" href="static/styles.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 3v9l6 3"></path>
+          <circle cx="12" cy="12" r="2" fill="currentColor"></circle>
+        </svg>
+      </div>
+      <div>
+        <h1>NetRecon <span class="tag">LAB</span></h1>
+        <p class="subtitle">TCP Socket Port &amp; Banner Scanner</p>
+      </div>
+    </div>
+
+    <div class="status-group">
+      <div id="modeBadge" class="pill pill-muted">
+        <span class="dot"></span>
+        <span id="modeText">Checking backend...</span>
+      </div>
+      <a class="pill pill-link" href="#how-it-works">How It Works</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="demoBanner" class="notice notice-warn hidden">
+      <div>
+        <strong>Browser Demo Mode:</strong> Browsers block raw TCP sockets for security. You are viewing the interactive lab simulation. Run
+        <code>python app.py --start-lab --open</code> locally for real Python TCP socket scans and live banner grabbing.
+      </div>
+    </section>
+
+    <section class="notice notice-info">
+      <div>
+        <strong>Authorized Lab Use Only:</strong> Only scan <code>127.0.0.1</code>, your own lab VMs, or targets you have explicit written permission to test.
+      </div>
+    </section>
+
+    <div class="grid-top">
+      <!-- Scanner Control Panel -->
+      <section class="card scanner-card">
+        <div class="card-header">
+          <h2>Scan Configuration</h2>
+          <span class="badge-mono">TCP Connect (-sT)</span>
+        </div>
+
+        <form id="scanForm" class="scan-form">
+          <div class="field-row">
+            <label class="field">
+              <span>Target Host / IPv4</span>
+              <input id="targetInput" type="text" value="127.0.0.1" placeholder="127.0.0.1" required autocomplete="off" />
+            </label>
+
+            <label class="field">
+              <span>Port Range / List</span>
+              <input id="portsInput" type="text" value="2120-2125,2220-2225,8078-8082" placeholder="22,80,443 or 1-1024" required autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="presets">
+            <span class="presets-label">Presets:</span>
+            <button type="button" class="chip" data-ports="2120-2125,2220-2225,8078-8082">Lab Ports</button>
+            <button type="button" class="chip" data-ports="80,443,3000,5000,8000,8080,8443">Web Dev</button>
+            <button type="button" class="chip" data-ports="21,22,23,25,53,80,110,139,143,443,445,3306,3389,5432,6379,8080">Top Common</button>
+            <button type="button" class="chip" data-ports="1-1024">Well-Known (1-1024)</button>
+          </div>
+
+          <div class="controls-row">
+            <label class="range-field">
+              <div class="range-top">
+                <span>Timeout</span>
+                <strong id="timeoutValue">0.5s</strong>
+              </div>
+              <input id="timeoutInput" type="range" min="0.1" max="2.0" step="0.1" value="0.5" />
+            </label>
+
+            <label class="range-field">
+              <div class="range-top">
+                <span>Worker Threads</span>
+                <strong id="workersValue">100</strong>
+              </div>
+              <input id="workersInput" type="range" min="10" max="300" step="10" value="100" />
+            </label>
+
+            <label class="toggle-field">
+              <input id="bannerToggle" type="checkbox" checked />
+              <span class="toggle-track"></span>
+              <span>Grab Service Banners</span>
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="scanBtn" type="submit" class="btn btn-primary">
+              <span class="btn-label">Run Port Scan</span>
+            </button>
+            <button id="clearBtn" type="button" class="btn btn-ghost">Clear Results</button>
+          </div>
+        </form>
+
+        <div class="nmap-box">
+          <div class="nmap-header">
+            <span>Equivalent Nmap Command</span>
+            <button id="copyNmapBtn" type="button" class="btn-mini">Copy</button>
+          </div>
+          <code id="nmapCmd">nmap -sT -sV -p 2120-2125,2220-2225,8078-8082 127.0.0.1</code>
+        </div>
+      </section>
+
+      <!-- Local Lab Control Panel -->
+      <aside class="card lab-card">
+        <div class="card-header">
+          <h2>Controlled Local Lab</h2>
+          <span id="labStatusPill" class="pill pill-muted">
+            <span class="dot"></span>
+            <span id="labStatusText">Stopped</span>
+          </span>
+        </div>
+
+        <p class="muted">
+          Launch harmless mock TCP services bound only to <code>127.0.0.1</code> to test open ports and both passive and HTTP banner grabbing safely.
+        </p>
+
+        <ul class="lab-services" id="labServicesList">
+          <li>
+            <span class="svc-port">2121/tcp</span>
+            <span class="svc-name">Mock FTP</span>
+            <span class="svc-mode">Passive banner</span>
+          </li>
+          <li>
+            <span class="svc-port">2222/tcp</span>
+            <span class="svc-name">Mock SSH</span>
+            <span class="svc-mode">Passive banner</span>
+          </li>
+          <li>
+            <span class="svc-port">8080/tcp</span>
+            <span class="svc-name">Mock HTTP</span>
+            <span class="svc-mode">HEAD probe</span>
+          </li>
+        </ul>
+
+        <div class="lab-actions">
+          <button id="labToggleBtn" type="button" class="btn btn-secondary">Start Mock Lab</button>
+          <button id="quickLabScanBtn" type="button" class="btn btn-outline">Scan Lab Ports</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Scan Metrics -->
+    <section class="stats-grid" aria-label="Scan Summary">
+      <div class="stat-card">
+        <span class="stat-label">Open Ports</span>
+        <strong id="statOpen" class="stat-value accent-green">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Ports Scanned</span>
+        <strong id="statScanned" class="stat-value">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Scan Duration</span>
+        <strong id="statElapsed" class="stat-value">—</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Resolved IP</span>
+        <strong id="statIp" class="stat-value mono">—</strong>
+      </div>
+    </section>
+
+    <!-- Results Table -->
+    <section class="card results-card">
+      <div class="card-header">
+        <div>
+          <h2>Discovered Open Ports &amp; Banners</h2>
+          <p id="resultsSubtitle" class="muted small">Run a scan to map listening services.</p>
+        </div>
+        <div class="export-actions">
+          <button id="exportJsonBtn" type="button" class="btn-mini" disabled>Export JSON</button>
+          <button id="exportCsvBtn" type="button" class="btn-mini" disabled>Export CSV</button>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box hidden"></div>
+
+      <div class="table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Port</th>
+              <th>State</th>
+              <th>Service</th>
+              <th>Probe</th>
+              <th>Latency</th>
+              <th>Service Banner</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr class="empty-row">
+              <td colspan="6">No scan data yet. Start the mock lab and click <strong>Scan Lab Ports</strong> to see live banner grabbing.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Educational Breakdown -->
+    <section id="how-it-works" class="card explain-card">
+      <div class="card-header">
+        <h2>How the Scanner Works Under the Hood</h2>
+        <span class="badge-mono">Networking 101</span>
+      </div>
+
+      <div class="explain-grid">
+        <article class="explain-block">
+          <h3>1. TCP 3-Way Handshake</h3>
+          <p>
+            Python calls <code>socket.connect_ex((ip, port))</code>. The OS sends a <code>SYN</code> packet and reads the target's reaction:
+          </p>
+          <div class="diagram">
+            <div class="diag-row"><span class="pill-mini open">OPEN</span> <code>SYN → SYN/ACK → ACK</code> (returns <code>0</code>)</div>
+            <div class="diag-row"><span class="pill-mini closed">CLOSED</span> <code>SYN → RST</code> (door slammed shut)</div>
+            <div class="diag-row"><span class="pill-mini filtered">FILTERED</span> <code>SYN → (dropped)</code> (hits timeout)</div>
+          </div>
+        </article>
+
+        <article class="explain-block">
+          <h3>2. Banner Grabbing</h3>
+          <p>
+            Once connected, open ports reveal software versions in two ways:
+          </p>
+          <ul class="clean-list">
+            <li><strong>Passive (Server-first):</strong> SSH, FTP, and SMTP immediately transmit a greeting (e.g., <code>SSH-2.0-OpenSSH_9.6p1</code>) on <code>recv()</code>.</li>
+            <li><strong>Active (Client-first):</strong> HTTP servers stay quiet until poked, so we send a minimal <code>HEAD / HTTP/1.1</code> probe to extract the status and <code>Server:</code> header.</li>
+          </ul>
+        </article>
+
+        <article class="explain-block">
+          <h3>3. Threading vs. Nmap</h3>
+          <p>
+            Checking ports sequentially wastes seconds per closed/filtered port. <code>ThreadPoolExecutor</code> probes up to 300 ports in parallel.
+            Unlike Nmap's raw-socket SYN scan (<code>-sS</code>), TCP Connect (<code>-sT</code>) requires no admin privileges and works with standard OS sockets.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Built with Python <code>socket</code> + <code>ThreadingHTTPServer</code> • Zero external dependencies</span>
+  </footer>
+
+  <script src="static/app.js"></script>
+</body>
+</html>
